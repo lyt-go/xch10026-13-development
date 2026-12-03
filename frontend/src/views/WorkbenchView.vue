@@ -200,6 +200,7 @@ const {
   testLinkageData, statusBadge,
   resetFilters, exportRows, openCreate, submitCreate,
   runAction, loadCrossSummary, rowClick,
+  reload,
 } = useWorkbench(moduleKeyRef)
 </script>
 

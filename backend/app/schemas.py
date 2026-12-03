@@ -29,3 +29,5 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 成组复测等领域动作携带的版本资格参数（group_no / endpoint_refs / reviewer 等）
+    params: dict[str, Any] = Field(default_factory=dict)

@@ -75,3 +75,61 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 成组复测与剖面版本资格（专项工作流）
+
+针对“一段剖面的多个端点一起复测”的场景，新增了成组复测领域工作流
+（`app/services/survey_workflow.py` + `app/routers/survey_workflow.py`），
+前端入口为导航栏「成组复测」（`/group-survey`，`frontend/src/views/GroupSurveyView.vue`）。
+通用资源接口同样兼容：`POST /api/survey_point` 的 `values.points` 批量载荷会分派到批次提交；
+`POST /api/profile_section/{id}/actions` 的 `审核通过/提交剖面` 在剖面已纳入工作流时
+携带 `params.group_no / endpoint_refs` 走同一套版本资格规则。
+
+核心接口（业务失败统一 HTTP 200 + `{ ok:false, code, message, details }`）：
+
+| 操作 | 方法与路径 |
+| --- | --- |
+| 批量提交 P1/P2/P3（逐点回执） | `POST /api/survey-batches`（别名 `/api/survey-batch`、`/api/survey_point/batch`） |
+| 批次与逐点回执列表 / 详情 | `GET /api/survey-batches`、`GET /api/survey-batches/{batch_no}`、`GET /api/survey-receipts` |
+| 原批次只重提缺项测点（幂等） | `POST /api/survey-batches/{batch_no}/resubmit`（支持 `Idempotency-Key` 头） |
+| 同次 P1/P2 改组核定 | `POST /api/survey-batches/{batch_no}/approve-group` |
+| 登记受理端点组（原接件/新套组） | `POST /api/endpoint-groups` |
+| 整套坐标与距离核对 | `POST /api/endpoint-groups/{group_no}/verify` |
+| 记录端点正式交付 / 单端点生效 | `POST /api/endpoint-groups/{group_no}/deliver`、`.../endpoints/{code}/deliver` |
+| 剖面详情（关联实际受理组+快照） | `GET /api/profile-sections/{ref}` |
+| 关联组 / 从原接件采用新版 | `POST /api/profile-sections/{ref}/link-group`、`/adopt` |
+| 记录单点确认（可只确认一个） | `POST /api/profile-sections/{ref}/confirm-endpoint` |
+| 修正图上距离 / 改图后重新核对 | `POST .../drawing-distance`、`POST .../recheck-distance` |
+| 提交（版本资格）/ 审核通过 | `POST .../submit`、`POST .../review`（别名 `/approve`、`/api/profile_section/{id}/review`） |
+
+业务规则（与验收叙事一一对应，`backend/tests/test_group_survey.py` 全部覆盖）：
+
+1. 批量提交逐点出回执；坐标缺项（如 P3 漏填坐标Y）只把该点标记为「缺项待补测」，
+   不影响 P1/P2 与其他剖面。
+2. 旧 25 米组 `P1=(0,0)、P2=(25,0)` 是已为原剖面登记的原接件，对该原图始终有效；
+   新建剖面引用旧组在提交/审核时返回 `old_group_forbidden_new_profile`，不开旧坐标回执。
+3. 新 28 米组 `P1=(1,0)、P2=(29,0)` 必须整套核对；在仍显示 25 米的图上按新组审核返回
+   `drawing_distance_mismatch`，修正图上距离并 `recheck-distance` 后才批准保存 28 米。
+4. 剖面侧只收到一个端点确认、但测绘端两点均已交付时，审核从原接件组找回完整组
+   （响应 `review.recovered=true`）；源端第二点确未交付则返回
+   `same_group_confirmation_missing`，且不会补造任何接件。
+5. 跨套组混版（旧 P1=(0,0) + 仅生效的新 P2=(29,0)）返回
+   `mixed_version_missing_same_group`，`details.missing_points=["P1"]`、
+   `would_be_distance_m=29`，不生成已批准快照。
+6. 审核通过追加不可变快照（坐标、距离、组号、审核人、时间、找回来源）；
+   旧图审定后随时可经剖面详情/通用详情核对当时坐标与距离。
+7. 原批次补测按 `(批次, 测点)` 原地更新回执号；相同幂等键重试返回回放，
+   批次、回执、已核定 P1/P2 均不重复写入；放行的 P3 可被后续以 P3 为端点的新剖面引用。
+
+运行场景验收（会自动拉起临时 uvicorn 与临时数据库）：
+
+```bash
+cd backend
+.venv/bin/python -m pytest tests/ -q
+```
+
+前端类型检查与构建：
+
+```bash
+cd frontend && npm run build
+```

@@ -651,5 +651,20 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
   '保管期限': '2026-09-03',
   '归档人': '数据归档样例3',
   '归档状态': '数据归档样例3',
-  '备注说明': '数据归档样例3'}]
+  '备注说明': '数据归档样例3'}],
+    # 成组复测领域聚合：批次、逐点回执、受理端点组、剖面版本资格与审核快照。
+    # 单条状态行携带完整文档，由 app.services.survey_workflow 维护。
+    "survey_workflow": [{'id': 1,
+  'status': '就绪',
+  'pending': False,
+  'abnormal': False,
+  'name': '成组复测工作流状态',
+  'doc': {
+      'batches': [],
+      'receipts': [],
+      'groups': [],
+      'profiles': {},
+      'idempotency': {},
+      'counters': {'batch': 0, 'receipt': 0, 'group': 0, 'review': 0},
+  }}]
 }

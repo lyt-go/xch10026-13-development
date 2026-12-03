@@ -1,6 +1,11 @@
-"""业务路由汇总：所有模块共用一套资源路由，由领域服务完成分派。"""
+"""业务路由汇总：成组复测专用路由优先注册，通用资源路由兜底。
+
+ROUTERS 保持“路由模块”列表约定，每个模块暴露 ``router``（APIRouter）。
+专用模块必须排在通用 resource 之前，避免 /api/survey-batches 等单段路径
+被通用 /{module} 分派抢先匹配。
+"""
 from __future__ import annotations
 
-from app.routers import resource
+from app.routers import resource, survey_workflow
 
-ROUTERS = [resource]
+ROUTERS = [survey_workflow, resource]

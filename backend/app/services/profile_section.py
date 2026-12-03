@@ -1,9 +1,15 @@
-"""剖面图编绘领域服务：跨模块约束 — 编绘依赖地层数据，提交前检查剖面连通性。"""
+"""剖面图编绘领域服务：跨模块约束 — 编绘依赖地层数据，提交前检查剖面连通性。
+
+成组复测的端点组版本资格、距离核对与审核快照由 app.services.survey_workflow
+承载；当剖面已纳入成组复测工作流（关联端点组或动作参数携带组引用）时，
+通用动作「提交剖面 / 审核通过」分派到该引擎，否则保持原有通用状态流转。
+"""
 from __future__ import annotations
 
 from typing import Any
 
 from app.services.base import BaseModuleService
+from app.services.survey_workflow import WorkflowError, workflow
 from app.store import store
 
 
@@ -17,6 +23,32 @@ class ProfileSectionService(BaseModuleService):
     STATUS_ORDER = ["待编绘", "编绘中", "已提交", "已审核"]
     ACTION_RULES = {"开始编绘": "编绘中", "提交剖面": "已提交", "审核通过": "已审核"}
     NEGATIVE_ACTIONS = []
+
+    def _in_workflow(self, entry_id: int, params: dict[str, Any]) -> bool:
+        if params.get("group_no") or params.get("endpoint_refs") or params.get("adopt_new"):
+            return True
+        try:
+            rows = store.rows("survey_workflow")
+            doc = (rows[0] if rows else {}).get("doc", {})
+            state = doc.get("profiles", {}).get(str(entry_id))
+            return bool(state and (state.get("linked_group_no") or state.get("adoption")))
+        except Exception:  # 工作流状态缺失时回退通用流程
+            return False
+
+    def run_action(
+        self, entry_id: int, action: str, params: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        params = params or {}
+        if action in ("提交剖面", "审核通过") and self._in_workflow(entry_id, params):
+            if action == "审核通过":
+                result = workflow.review_profile(
+                    entry_id, {**params, "decision": params.get("decision") or "approve"}
+                )
+                row = (result.get("profile") or {}).get("row") or store.find(self.MODULE, entry_id)
+                return row, result["message"]
+            result = workflow.submit_profile(entry_id, params)
+            return store.find(self.MODULE, entry_id), result["message"]
+        return super().run_action(entry_id, action, params)
 
     def _check_cross_constraint(
         self, entry: dict[str, Any], action: str, target: str

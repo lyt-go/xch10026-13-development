@@ -10,9 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import ROUTERS
+from app.routers.survey_workflow import workflow_error_handler
+from app.services.survey_workflow import WorkflowError
 from app.store import store
 
 app = FastAPI(title="岩土工程勘察数据管理系统", version="1.0.0")
+
+# 成组复测领域规则失败统一返回 {ok:false, code, message, ...}（HTTP 200，与动作接口约定一致）
+app.add_exception_handler(WorkflowError, workflow_error_handler)
 
 app.add_middleware(
     CORSMiddleware,
